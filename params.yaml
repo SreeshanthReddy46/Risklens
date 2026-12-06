@@ -1,0 +1,31 @@
+seed: 42
+
+split:
+  train_ratio: 0.70
+  val_ratio: 0.15
+  test_ratio: 0.15
+  purge_days: 7
+
+features:
+  rolling_windows_hours: [1, 24, 168]
+  sequence_length: 10
+  sequence_embed_dim: 16
+  min_entity_freq: 2
+
+training:
+  optuna_trials: 25
+  cv_folds: 4
+  imbalance_strategies:
+    - none
+    - class_weight
+    - smote
+    - focal_loss
+    - threshold_only
+  calibration_method: isotonic
+  target_fpr: 0.01
+
+monitoring:
+  psi_warning: 0.10
+  psi_alert: 0.20
+  pr_auc_drop_alert_pct: 0.10
+  label_delay_days: 14

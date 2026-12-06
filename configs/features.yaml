@@ -1,0 +1,71 @@
+feature_groups:
+  base:
+    - amount
+    - log_amount
+    - amount_decimal_part
+    - is_round_amount
+    - product_cd
+    - card_type
+    - card_category
+    - device_type
+    - email_domain_p
+    - email_domain_r
+    - email_domains_match
+    - channel
+  time:
+    - hour_of_day
+    - day_of_week
+    - is_weekend
+    - is_night_tx
+    - secs_since_last_tx
+    - secs_since_first_seen
+  velocity:
+    - tx_count_1h
+    - tx_amount_sum_1h
+    - tx_count_24h
+    - tx_amount_sum_24h
+    - tx_count_7d
+    - tx_amount_sum_7d
+    - velocity_ratio_1h_to_24h
+  aggregates:
+    - entity_amt_mean
+    - entity_amt_std
+    - entity_amt_max
+    - entity_distinct_devices
+    - entity_distinct_receivers
+    - amount_zscore_entity
+    - amount_ratio_to_max
+  graph:
+    - sender_out_degree
+    - receiver_in_degree
+    - pagerank_score
+    - component_size
+    - shared_device_entity_count
+    - shared_receiver_entity_count
+  anomaly:
+    - isolation_forest_score
+    - autoencoder_recon_error
+  sequence:
+    - seq_emb_0
+    - seq_emb_1
+    - seq_emb_2
+    - seq_emb_3
+    - seq_emb_4
+    - seq_emb_5
+    - seq_emb_6
+    - seq_emb_7
+
+categorical_columns:
+  - product_cd
+  - card_type
+  - card_category
+  - device_type
+  - email_domain_p
+  - email_domain_r
+  - channel
+
+redis:
+  key_prefix: "risklens:entity:"
+  ttl_seconds: 604800
+  max_history_events: 50
+  timeout_ms: 8

@@ -1,0 +1,30 @@
+datasets:
+  ieee_cis:
+    kaggle_competition: ieee-fraud-detection
+    raw_dir: data/raw/ieee_cis
+    train_transaction_file: train_transaction.csv
+    train_identity_file: train_identity.csv
+    reference_epoch_iso: "2017-11-30T00:00:00Z"
+    proxy_entity_cols: ["card1", "addr1"]
+  paysim:
+    kaggle_dataset: ealaxi/paysim1
+    raw_dir: data/raw/paysim
+    transactions_file: PS_20174392719_1491204439457_log.csv
+    leaky_columns_to_drop:
+      - oldbalanceOrg
+      - newbalanceOrig
+      - oldbalanceDest
+      - newbalanceDest
+      - isFlaggedFraud
+    fraud_eligible_types:
+      - TRANSFER
+      - CASH_OUT
+
+unified_schema:
+  interim_path: data/interim/validated_transactions.parquet
+  train_path: data/interim/train_raw.parquet
+  val_path: data/interim/val_raw.parquet
+  test_path: data/interim/test_raw.parquet
+  inr_conversion_rate: 83.50
+  min_rows_required: 10000
+  fallback_synthetic_if_missing_kaggle: true

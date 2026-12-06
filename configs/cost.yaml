@@ -1,0 +1,27 @@
+currency: INR
+
+costs:
+  # Missed fraud: full transaction amount * recovery_loss_factor + fixed chargeback fee
+  chargeback_fixed_fee_inr: 450.0
+  fraud_principal_loss_ratio: 1.0
+
+  # False block on legitimate transaction: customer friction + expected churn lifetime value loss
+  false_block_friction_inr: 120.0
+  false_block_churn_prob: 0.08
+  customer_ltv_inr: 4500.0
+
+  # Step-up authentication (OTP / UPI PIN re-entry): minor UX friction + drop-off risk
+  step_up_friction_inr: 18.0
+  step_up_fraud_catch_rate: 0.82
+  step_up_legit_abandon_rate: 0.03
+
+  # Manual analyst review queue cost
+  analyst_hourly_rate_inr: 600.0
+  review_minutes_per_case: 4.5
+  review_fraud_catch_rate: 0.96
+
+grid_search:
+  t_low_range: [0.02, 0.25, 24]
+  t_mid_range: [0.20, 0.65, 30]
+  t_high_range: [0.55, 0.95, 25]
+  min_gap: 0.05

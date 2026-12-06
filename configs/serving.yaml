@@ -1,0 +1,20 @@
+model_version: "v1.0.0-champion"
+champion_run_id: "local-bootstrap"
+bundle_path: "models/champion_bundle.joblib"
+feature_artifacts_path: "models/feature_artifacts.joblib"
+
+thresholds:
+  t_low: 0.08
+  t_mid: 0.34
+  t_high: 0.72
+
+degraded_policy:
+  high_value_step_up_inr: 15000.0
+  high_value_review_inr: 75000.0
+  rule_fallback_block_inr: 150000.0
+
+latency_budget_ms:
+  redis_read: 8.0
+  feature_build: 5.0
+  inference: 15.0
+  total_p95_target: 50.0

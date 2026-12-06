@@ -1,0 +1,95 @@
+stages:
+  validate:
+    cmd: python -m risklens.data.validate
+    deps:
+      - src/risklens/data/validate.py
+      - src/risklens/data/schema.py
+      - configs/data.yaml
+    outs:
+      - data/interim/validated_transactions.parquet
+
+  split:
+    cmd: python -m risklens.data.split
+    deps:
+      - src/risklens/data/split.py
+      - data/interim/validated_transactions.parquet
+      - params.yaml
+    params:
+      - split.train_ratio
+      - split.val_ratio
+      - split.test_ratio
+      - split.purge_days
+    outs:
+      - data/interim/train_raw.parquet
+      - data/interim/val_raw.parquet
+      - data/interim/test_raw.parquet
+
+  features:
+    cmd: python -m risklens.features.pipeline
+    deps:
+      - src/risklens/features/pipeline.py
+      - src/risklens/features/base.py
+      - src/risklens/features/velocity.py
+      - src/risklens/features/aggregates.py
+      - src/risklens/features/encoders.py
+      - src/risklens/features/graph.py
+      - src/risklens/features/sequence.py
+      - data/interim/train_raw.parquet
+      - data/interim/val_raw.parquet
+      - data/interim/test_raw.parquet
+      - configs/features.yaml
+    params:
+      - features.rolling_windows_hours
+      - features.sequence_length
+      - features.sequence_embed_dim
+    outs:
+      - data/processed/train_features.parquet
+      - data/processed/val_features.parquet
+      - data/processed/test_features.parquet
+      - models/feature_artifacts.joblib
+
+  train:
+    cmd: python -m risklens.training.train
+    deps:
+      - src/risklens/training/train.py
+      - src/risklens/training/tune.py
+      - src/risklens/models/baselines.py
+      - src/risklens/models/gbm.py
+      - src/risklens/models/anomaly.py
+      - src/risklens/models/autoencoder.py
+      - src/risklens/models/sequence_model.py
+      - src/risklens/models/gnn.py
+      - src/risklens/models/ensemble.py
+      - src/risklens/models/calibration.py
+      - src/risklens/models/threshold.py
+      - data/processed/train_features.parquet
+      - data/processed/val_features.parquet
+      - configs/cost.yaml
+      - configs/models/lgbm.yaml
+      - configs/models/sequence.yaml
+      - configs/models/anomaly.yaml
+    params:
+      - seed
+      - training.optuna_trials
+      - training.calibration_method
+    outs:
+      - models/champion_bundle.joblib
+      - configs/serving.yaml
+
+  evaluate:
+    cmd: python -m risklens.training.evaluate && python -m risklens.training.ablation
+    deps:
+      - src/risklens/training/evaluate.py
+      - src/risklens/training/ablation.py
+      - src/risklens/explain/shap_explainer.py
+      - src/risklens/explain/fairness.py
+      - data/processed/test_features.parquet
+      - models/champion_bundle.joblib
+      - configs/serving.yaml
+    metrics:
+      - reports/metrics.json:
+          cache: false
+    outs:
+      - reports/ablation.md
+      - reports/fairness.md
+      - reports/model_card.md

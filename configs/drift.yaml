@@ -1,0 +1,27 @@
+psi:
+  n_bins: 10
+  warning_threshold: 0.10
+  alert_threshold: 0.20
+  monitored_features:
+    - log_amount
+    - secs_since_last_tx
+    - tx_count_1h
+    - tx_amount_sum_24h
+    - amount_zscore_entity
+    - pagerank_score
+    - isolation_forest_score
+    - autoencoder_recon_error
+
+performance:
+  baseline_test_pr_auc: 0.78
+  pr_auc_relative_drop_alert: 0.10
+  label_maturity_days: 14
+  min_labelled_samples: 200
+
+latency:
+  p95_alert_ms: 50.0
+
+promotion_gate:
+  min_pr_auc_improvement: 0.005
+  min_cost_reduction_pct: 0.01
+  max_p95_latency_ms: 48.0

@@ -1,0 +1,134 @@
+services:
+  redis:
+    image: redis:7.2-alpine
+    container_name: risklens-redis
+    ports:
+      - "6379:6379"
+    command: redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: risklens-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-risklens}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-risklens_secret}
+      POSTGRES_DB: ${POSTGRES_DB:-risklens}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-risklens} -d ${POSTGRES_DB:-risklens}"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  mlflow:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: risklens-mlflow
+    command: >
+      mlflow server
+      --backend-store-uri sqlite:///mlartifacts/mlflow.db
+      --default-artifact-root /app/mlartifacts
+      --host 0.0.0.0
+      --port 5000
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./mlartifacts:/app/mlartifacts
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: risklens-api
+    env_file:
+      - .env.example
+    environment:
+      POSTGRES_HOST: postgres
+      REDIS_HOST: redis
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql+psycopg://risklens:risklens_secret@postgres:5432/risklens
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./models:/app/models
+      - ./data:/app/data
+      - ./configs:/app/configs
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      mlflow:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/v1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  monitor:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: risklens-monitor
+    environment:
+      POSTGRES_HOST: postgres
+      REDIS_HOST: redis
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql+psycopg://risklens:risklens_secret@postgres:5432/risklens
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+    volumes:
+      - ./models:/app/models
+      - ./data:/app/data
+      - ./reports:/app/reports
+    command: >
+      sh -c "while true; do python -m risklens.monitoring.drift; sleep 300; done"
+    depends_on:
+      api:
+        condition: service_healthy
+
+  replayer:
+    build:
+      context: .
+      dockerfile: services/replayer/Dockerfile
+    container_name: risklens-replayer
+    environment:
+      API_URL: http://api:8000
+      TEST_DATA_PATH: /app/data/processed/test_features.parquet
+    volumes:
+      - ./data:/app/data
+    depends_on:
+      api:
+        condition: service_healthy
+    profiles:
+      - replay
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: risklens-frontend
+    ports:
+      - "3000:3000"
+    environment:
+      VITE_API_BASE_URL: http://localhost:8000
+    depends_on:
+      - api
+
+volumes:
+  postgres_data:
