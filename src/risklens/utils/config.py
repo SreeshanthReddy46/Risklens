@@ -49,7 +49,7 @@ def load_yaml(relative_path: str | Path) -> dict[str, Any]:
     if not path.is_absolute():
         path = PROJECT_ROOT / path
     if not path.exists():
-        raise FileNotFoundError(f"Configuration file not found:          ")
+        raise FileNotFoundError(f"Configuration file not found: {path} ")
     with path.open("r", encoding="utf-8") as f:
         data = yaml.safe_load(f)
     return data or {}
