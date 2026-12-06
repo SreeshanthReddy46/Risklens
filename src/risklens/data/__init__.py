@@ -1,0 +1,1 @@
+"""Dataset downloading, schema validation, and leakage-free chronological splitting."""
