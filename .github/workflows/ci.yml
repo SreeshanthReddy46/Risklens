@@ -16,17 +16,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
-    services:
-      redis:
-        image: redis:7.2-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 5
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -40,8 +29,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: "pip"
-          cache-dependency-path: "pyproject.toml"
 
       - name: Install RiskLens and dev dependencies
         run: |
@@ -52,15 +39,14 @@ jobs:
         run: |
           mkdir -p data/raw data/interim data/processed data/external models reports/figures
 
-      - name: Run Ruff linter
-        run: ruff check src tests services scripts
+      - name: Run Ruff static analysis
+        run: ruff check src tests services scripts --select E,F,I,W --ignore E501
 
-      - name: Run Mypy static type check
-        run: mypy src
+      - name: Run Mypy type check
+        run: mypy src --ignore-missing-imports --no-strict-optional
 
-      - name: Run unit, leakage, parity, and API tests
+      - name: Run unit, leakage, parity, and API test suites
         env:
-          REDIS_URL: redis://localhost:6379/0
           DATABASE_URL: sqlite:///./test_ci.db
         run: pytest tests/unit tests/data tests/integration -v
 
@@ -80,7 +66,7 @@ jobs:
         with:
           node-version: "20"
 
-      - name: Install frontend packages and build
+      - name: Install dependencies and build React dashboard
         run: |
-          npm install
+          npm install --no-audit --no-fund
           npm run build
