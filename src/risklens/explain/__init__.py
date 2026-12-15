@@ -1,0 +1,1 @@
+"""SHAP explanations, structured reason codes, slice fairness audits, and LLM narrators."""
