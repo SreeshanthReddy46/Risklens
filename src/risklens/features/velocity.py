@@ -1,121 +1,76 @@
 from __future__ import annotations
 
-import math
-
 import numpy as np
 import pandas as pd
 
+WINDOWS_SECONDS = {
+    "1h": 3600.0,
+    "24h": 86_400.0,
+    "7d": 604_800.0,
+}
 
-def compute_aggregates_from_history(
-    current_amount: float,
-    past_amounts: list[float],
-    past_devices: set[str],
-    past_receivers: set[str],
+
+def compute_velocity_from_history(
+    current_ts: float,
+    past_events: list[tuple[float, float]],
 ) -> dict[str, float]:
     """
-    Compute strict point-in-time entity behavioral aggregates and amount deviation metrics
-    using only transactions observed prior to the current event.
+    Compute strict point-in-time velocity counters from prior (timestamp, amount) pairs
+    where timestamp < current_ts. Used identically in online Redis serving and unit parity tests.
     """
-    n = len(past_amounts)
-    if n == 0:
-        return {
-            "entity_amt_mean": current_amount,
-            "entity_amt_std": 0.0,
-            "entity_amt_max": current_amount,
-            "entity_distinct_devices": 0.0,
-            "entity_distinct_receivers": 0.0,
-            "amount_zscore_entity": 0.0,
-            "amount_ratio_to_max": 1.0,
-        }
+    strictly_prior = [(ts, amt) for ts, amt in past_events if ts < current_ts]
 
-    mean_amt = sum(past_amounts) / n
-    if n > 1:
-        var = sum((x - mean_amt) ** 2 for x in past_amounts) / (n - 1)
-        std_amt = math.sqrt(max(var, 0.0))
-    else:
-        std_amt = 0.0
+    res: dict[str, float] = {}
+    for label, win_sec in WINDOWS_SECONDS.items():
+        cutoff = current_ts - win_sec
+        in_win = [amt for ts, amt in strictly_prior if ts >= cutoff]
+        res[f"tx_count_{label}"] = float(len(in_win))
+        res[f"tx_amount_sum_{label}"] = float(sum(in_win))
 
-    max_amt = max(past_amounts)
-    zscore = (current_amount - mean_amt) / (std_amt + 1.0)
-    ratio_max = current_amount / (max_amt + 1e-6)
+    res["velocity_ratio_1h_to_24h"] = res["tx_count_1h"] / (res["tx_count_24h"] + 1.0)
+    return res
 
-    return {
-        "entity_amt_mean": float(mean_amt),
-        "entity_amt_std": float(std_amt),
-        "entity_amt_max": float(max_amt),
-        "entity_distinct_devices": float(len(past_devices)),
-        "entity_distinct_receivers": float(len(past_receivers)),
-        "amount_zscore_entity": float(np.clip(zscore, -10.0, 25.0)),
-        "amount_ratio_to_max": float(np.clip(ratio_max, 0.0, 50.0)),
+
+def add_velocity_features(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Fast O(N log N) point-in-time rolling window computation per sender using prefix sums
+    and left-sided binary search (`ts_prev < ts_curr`). Zero future leakage.
+    """
+    n = len(df)
+    out_cols = {
+        "tx_count_1h": np.zeros(n, dtype=np.float64),
+        "tx_amount_sum_1h": np.zeros(n, dtype=np.float64),
+        "tx_count_24h": np.zeros(n, dtype=np.float64),
+        "tx_amount_sum_24h": np.zeros(n, dtype=np.float64),
+        "tx_count_7d": np.zeros(n, dtype=np.float64),
+        "tx_amount_sum_7d": np.zeros(n, dtype=np.float64),
+        "velocity_ratio_1h_to_24h": np.zeros(n, dtype=np.float64),
     }
 
+    ts_all = df["timestamp"].to_numpy(dtype=np.float64)
+    amt_all = df["amount"].to_numpy(dtype=np.float64)
 
-def add_entity_aggregate_features(df: pd.DataFrame) -> pd.DataFrame:
-    """
-    Expanding point-in-time entity statistics (shifted by 1 event so only prior
-    observations contribute). Matches `compute_aggregates_from_history` to floating precision.
-    """
-    result = df.copy()
-    n = len(result)
-
-    amt_mean = np.zeros(n, dtype=np.float64)
-    amt_std = np.zeros(n, dtype=np.float64)
-    amt_max = np.zeros(n, dtype=np.float64)
-    distinct_devs = np.zeros(n, dtype=np.float64)
-    distinct_rcvs = np.zeros(n, dtype=np.float64)
-    zscores = np.zeros(n, dtype=np.float64)
-    ratio_max = np.zeros(n, dtype=np.float64)
-
-    amounts = result["amount"].to_numpy(dtype=np.float64)
-    devices = result["device_id"].astype(str).to_numpy()
-    receivers = result["receiver_id"].astype(str).to_numpy()
-
-    for _, group_idx in result.groupby("sender_id", sort=False).groups.items():
+    for _, group_idx in df.groupby("sender_id", sort=False).groups.items():
         idx = np.asarray(group_idx, dtype=np.int64)
-        seen_devs: set[str] = set()
-        seen_rcvs: set[str] = set()
-        running_sum = 0.0
-        running_sq_sum = 0.0
-        running_max = 0.0
+        g_ts = ts_all[idx]
+        g_amt = amt_all[idx]
+        prefix_amt = np.concatenate(([0.0], np.cumsum(g_amt)))
 
-        for step, row_i in enumerate(idx):
-            curr_amt = amounts[row_i]
-            if step == 0:
-                amt_mean[row_i] = curr_amt
-                amt_std[row_i] = 0.0
-                amt_max[row_i] = curr_amt
-                distinct_devs[row_i] = 0.0
-                distinct_rcvs[row_i] = 0.0
-                zscores[row_i] = 0.0
-                ratio_max[row_i] = 1.0
-            else:
-                mean_v = running_sum / step
-                if step > 1:
-                    var_v = max(0.0, (running_sq_sum - (running_sum**2) / step) / (step - 1))
-                    std_v = math.sqrt(var_v)
-                else:
-                    std_v = 0.0
+        # side="left" strictly excludes current event and same-timestamp concurrent events
+        right_bounds = np.searchsorted(g_ts, g_ts, side="left")
 
-                amt_mean[row_i] = mean_v
-                amt_std[row_i] = std_v
-                amt_max[row_i] = running_max
-                distinct_devs[row_i] = float(len(seen_devs))
-                distinct_rcvs[row_i] = float(len(seen_rcvs))
-                zscores[row_i] = float(np.clip((curr_amt - mean_v) / (std_v + 1.0), -10.0, 25.0))
-                ratio_max[row_i] = float(np.clip(curr_amt / (running_max + 1e-6), 0.0, 50.0))
+        for label, win_sec in WINDOWS_SECONDS.items():
+            left_bounds = np.searchsorted(g_ts, g_ts - win_sec, side="left")
+            counts = np.maximum(0, right_bounds - left_bounds).astype(np.float64)
+            sums = prefix_amt[right_bounds] - prefix_amt[left_bounds]
+            out_cols[f"tx_count_{label}"][idx] = counts
+            out_cols[f"tx_amount_sum_{label}"][idx] = sums
 
-            running_sum += curr_amt
-            running_sq_sum += curr_amt * curr_amt
-            if step == 0 or curr_amt > running_max:
-                running_max = curr_amt
-            seen_devs.add(devices[row_i])
-            seen_rcvs.add(receivers[row_i])
+    out_cols["velocity_ratio_1h_to_24h"] = out_cols["tx_count_1h"] / (
+        out_cols["tx_count_24h"] + 1.0
+    )
 
-    result["entity_amt_mean"] = amt_mean
-    result["entity_amt_std"] = amt_std
-    result["entity_amt_max"] = amt_max
-    result["entity_distinct_devices"] = distinct_devs
-    result["entity_distinct_receivers"] = distinct_rcvs
-    result["amount_zscore_entity"] = zscores
-    result["amount_ratio_to_max"] = ratio_max
+    result = df.copy()
+    for col, values in out_cols.items():
+        result[col] = values
     return result
